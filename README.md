@@ -2,19 +2,29 @@
 
 Records the microphone all the time, listens for a wake word with
 [openWakeWord](https://github.com/dscripka/openWakeWord), and hands the audio over to
-[Earwig](../README.md) from any point in the last few seconds. Earwig runs it as a subprocess
-and talks to it in JSON lines.
+[Earwig](https://github.com/thndrbrrr/earwig) from any point in the last few seconds. Earwig
+runs it as a subprocess and talks to it in JSON lines.
 
-Experimental: it lives in Earwig's repository until it's tested, then moves to its own. The
-design, and what's still open, is in [docs/roadmap/wake-word.md](../docs/roadmap/wake-word.md).
-Earwig uses it (earwig-pincer.el) for commands after the wake word, with `earwig-listen-mode`, and as a recorder in place of sox, with `earwig-recorder` set to `pincer`.
+Earwig uses it (earwig-pincer.el) for commands after the wake word, with `earwig-listen-mode`,
+and as a recorder in place of sox, with `earwig-recorder` set to `pincer`.
 
-## Why one process
+## Why not sox or FFmpeg
 
-Started when the wake word is heard, a recorder would miss the words right after it: the
-detection comes at the end of the wake word, and a recorder takes a moment to start. This one
-keeps recording, keeps the last few seconds, and starts a recording *in the past*, from just
-before the wake word, so nothing is lost and no pause is needed after it.
+sox and FFmpeg record from the moment they're started, and take a moment to open the
+microphone first. Pincer keeps the microphone open and the last few seconds of audio, so:
+
+- **A recording can start in the past.** The wake word is detected only once it's been said,
+  and a recorder started then would miss the words right after it. Pincer starts the recording
+  from just before the wake word, so nothing is lost and no pause is needed after it.
+- **Starting a recording costs nothing.** It's opening a file; the audio is already there, so
+  the first syllable isn't clipped as when a recorder opens the device.
+- **Wake word and recording are the same audio.** Both count positions on one stream, so a
+  wake word's position is an exact byte offset in the recording, and a wake word said during
+  dictation can cut it there. A wake-word listener beside sox would have two streams, with no
+  common clock.
+- **It's controlled while running.** Recordings are started and stopped by commands on stdin,
+  without starting a process each time, and events say where each one starts and how many
+  bytes it holds.
 
 ## Installing
 
