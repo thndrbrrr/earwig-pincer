@@ -1,6 +1,7 @@
 """The listener, with a stand-in detector."""
 
 import json
+import math
 import wave
 
 from earwig_pincer.listener import BLOCK_BYTES, Listener, seconds_to_bytes
@@ -169,3 +170,44 @@ def test_recording_back(tmp_path):
     for bad in ({"back": -1}, {"back": "a"}, {"back": 0, "from": 0}):
         assert listener.command(json.dumps({"command": "start", "path": path, **bad}))
         assert events[-1]["event"] == "error"
+
+
+def peaks(events):
+    return [{k: v for k, v in event.items() if k != "event"}
+            for event in events if event["event"] == "peak"]
+
+
+def test_no_peaks_without_debug():
+    listener, detector, events = make()
+    detector.scores = [0.9, 0.95, 0.2]
+    for n in range(3):
+        listener.audio(block(n))
+    listener.close()
+    assert "peak" not in kinds(events)
+
+
+def test_debug_peak_of_a_wake_word():
+    """The wake word is reported as it crosses; its peak once the score falls."""
+    listener, detector, events = make(threshold=0.5, refractory_seconds=0.1, debug_floor=math.inf)
+    detector.scores = [0.3, 0.6, 0.97, 0.8, 0.4, 0.0]
+    for n in range(6):
+        listener.audio(block(n))
+    assert kinds(events)[1:] == ["wake", "peak"]
+    assert events[1]["score"] == 0.6
+    # No second wake word while the first one's score stays high, past the refractory
+    assert peaks(events) == [{"model": "zelda", "score": 0.97, "position": 3 * BLOCK_BYTES,
+                              "from": BLOCK_BYTES, "to": 5 * BLOCK_BYTES, "wake": True}]
+    # Reset as the score falls, not at the wake word
+    assert detector.resets == 1
+
+
+def test_debug_near_misses():
+    listener, detector, events = make(threshold=0.5, debug_floor=0.2)
+    detector.scores = [0.1, 0.3, 0.45, 0.1, 0.25]
+    for n in range(5):
+        listener.audio(block(n))
+    listener.close()  # Reports the peak still rising
+    assert "wake" not in kinds(events)
+    assert [(p["score"], p["position"], p["wake"]) for p in peaks(events)] == [
+        (0.45, 3 * BLOCK_BYTES, False), (0.25, 5 * BLOCK_BYTES, False)]
+    assert detector.resets == 0

@@ -46,7 +46,7 @@ class Listener:
 
     def __init__(self, detector: Detector, emit: Callable[[dict], None], *,
                  buffer_seconds: float = 3.0, threshold: float = 0.5,
-                 refractory_seconds: float = 1.0):
+                 refractory_seconds: float = 1.0, debug_floor: float | None = None):
         self.detector = detector
         self.emit = emit
         self.threshold = threshold
@@ -60,6 +60,10 @@ class Listener:
         self.path: str | None = None
         self.wav = False
         self.start_position = 0
+        # Debugging: a model's score is followed while at DEBUG_FLOOR or
+        # above, at most the threshold, and its peak reported as it falls
+        self.debug_floor = None if debug_floor is None else min(debug_floor, threshold)
+        self.peaks: dict[str, dict] = {}
 
     # Audio
 
@@ -80,16 +84,46 @@ class Listener:
 
     def _listen(self, block: bytes) -> None:
         scores = self.detector.score(block)
+        if self.debug_floor is not None:
+            self._follow_peaks(scores)
         if self.position < self.quiet_until:
             return
         for name, score in scores.items():
-            if score >= self.threshold:
+            peak = self.peaks.get(name)
+            if score >= self.threshold and not (peak and peak["wake"]):
                 self.emit({"event": "wake", "model": name, "score": round(float(score), 3),
                            "position": self.position})
                 # Scores stay high for a while after a detection
                 self.quiet_until = self.position + self.refractory
-                self.detector.reset()
+                if peak:
+                    # Reset once the score has fallen, so its peak is seen
+                    peak["wake"] = True
+                else:
+                    self.detector.reset()
                 return
+
+    def _follow_peaks(self, scores: dict) -> None:
+        """Follow each score at the debug floor or above; report its peak as it falls."""
+        for name, score in scores.items():
+            score = float(score)
+            peak = self.peaks.get(name)
+            if score >= self.debug_floor:
+                if not peak:
+                    peak = self.peaks[name] = {"score": score, "position": self.position,
+                                               "from": self.position - BLOCK_BYTES,
+                                               "wake": False}
+                elif score > peak["score"]:
+                    peak.update(score=score, position=self.position)
+            elif peak:
+                self._end_peak(name)
+
+    def _end_peak(self, name: str) -> None:
+        peak = self.peaks.pop(name)
+        self.emit({"event": "peak", "model": name, "score": round(peak["score"], 3),
+                   "position": peak["position"], "from": peak["from"], "to": self.position,
+                   "wake": peak["wake"]})
+        if peak["wake"]:
+            self.detector.reset()
 
     # Recording
 
@@ -174,5 +208,7 @@ class Listener:
         return True
 
     def close(self) -> None:
-        """Stop recording, as the listener exits."""
+        """Report the peaks still rising, and stop recording, as the listener exits."""
+        for name in list(self.peaks):
+            self._end_peak(name)
         self.stop()

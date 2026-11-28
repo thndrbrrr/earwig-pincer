@@ -7,6 +7,7 @@ stderr, so stdout carries the protocol only.  See README.md.
 
 import argparse
 import json
+import math
 import os
 import queue
 import signal
@@ -44,6 +45,9 @@ def parse_args(argv):
                         help="score from 0 to 1 that counts as the wake word (default: 0.5)")
     parser.add_argument("--refractory", type=float, default=1.0, metavar="SECONDS",
                         help="seconds after a wake word in which none is reported (default: 1.0)")
+    parser.add_argument("--debug", nargs="?", type=float, const=math.inf, metavar="SCORE",
+                        help="also report the peak score of each wake word, and with SCORE, "
+                             "of each rise to SCORE or above that wasn't one, as peak events")
     parser.add_argument("--buffer", type=float, default=3.0, metavar="SECONDS",
                         help="seconds of audio kept, how far back a recording can start (default: 3.0)")
     parser.add_argument("--device", default="default",
@@ -95,7 +99,8 @@ def main(argv=None) -> int:
 
             source = Microphone(args.device, events)
         listener = Listener(detector, emit, buffer_seconds=args.buffer,
-                            threshold=args.threshold, refractory_seconds=args.refractory)
+                            threshold=args.threshold, refractory_seconds=args.refractory,
+                            debug_floor=args.debug)
         for signum in (signal.SIGINT, signal.SIGTERM):
             signal.signal(signum, lambda *_: events.put(("quit", None)))
         threading.Thread(target=_read_commands, args=(events,), daemon=True).start()
@@ -113,6 +118,7 @@ def main(argv=None) -> int:
                 if not listener.command(value):
                     break
             elif kind == "end":
+                listener.close()  # Its last peaks before the end
                 emit({"event": "end", "position": listener.position})
                 break
             elif kind == "quit":

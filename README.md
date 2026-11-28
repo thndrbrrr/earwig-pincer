@@ -63,6 +63,7 @@ A model of your own goes in with `--model path/to/zelda.onnx`.
 | `--model NAME_OR_PATH` | `hey_jarvis` | A pre-trained model's name or an `.onnx` file; repeatable |
 | `--threshold SCORE` | 0.5 | Score from 0 to 1 that counts as the wake word |
 | `--refractory SECONDS` | 1.0 | After a wake word, none is reported for this long |
+| `--debug [SCORE]` | | Report the peak score of each wake word as a `peak` event, to choose `--threshold`; with SCORE, also of each rise to SCORE or above that didn't reach the threshold |
 | `--buffer SECONDS` | 3.0 | Audio kept: how far back a recording can start |
 | `--device NAME` | `default` | Input device, as in the system's sound settings, as `earwig-input-device`; a unique part of the name will do |
 | `--input WAV` | | Read a 16 kHz, 16-bit mono WAV file instead of the microphone, for testing |
@@ -83,6 +84,7 @@ Events, on stdout, one JSON object a line:
 | `ready` | `device`, `models`, `rate`, `buffer` (bytes kept) | The model is loaded and the input opened |
 | `flowing` | `position` | The first audio has come in (Earwig shows REC from here) |
 | `wake` | `model`, `score`, `position` | A wake word was heard, ending about at `position` |
+| `peak` | `model`, `score`, `position`, `from`, `to`, `wake` | With `--debug`: a score has fallen below the threshold, or below SCORE, again. `score` is its highest, at `position`; it was up from `from` to `to`; `wake` says whether it was reported as a wake word |
 | `started` | `path`, `from`, `position` | Recording to `path` from position `from`, written up to `position` already |
 | `stopped` | `path`, `from`, `bytes` | Recording stopped; `bytes` written in all |
 | `end` | `position` | The `--input` file is all read; Pincer exits |
@@ -95,6 +97,10 @@ Commands, on stdin, one JSON object a line:
 | `start` | `path`, optionally `from` or `back`, and `format` | Record to `path` (overwritten) from position `from`, or from `back` bytes before now, or from now. Either may be as far back as the audio kept; further back is taken as the oldest kept. `format` is `raw` (the default) or `wav`: a WAV file's header has the largest length until recording stops, as sox's. A recording going on is stopped first |
 | `stop` | | Stop recording; listening goes on |
 | `quit` | | Exit; so does closing stdin, SIGINT or SIGTERM |
+
+With `--debug`, a wake word's score is followed until it falls again, so its peak can be
+reported: the detector is reset then rather than at the wake word, and no second wake word is
+reported while the score stays above the threshold.
 
 Recording writes each 80 ms block as it comes in, before the wake word is listened for. Wake
 words are reported while recording too, so one said during dictation can cut it there.
