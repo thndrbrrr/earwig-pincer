@@ -13,7 +13,10 @@ def _have_model():
     try:
         from earwig_pincer.detector import _model_path
 
+        from earwig_pincer.vad import _model_path as vad_path
+
         _model_path("hey_jarvis")
+        vad_path()
         return True
     except Exception:
         return False
@@ -21,7 +24,7 @@ def _have_model():
 
 pytestmark = pytest.mark.skipif(
     not (shutil.which("say") and shutil.which("sox") and _have_model()),
-    reason="needs say, sox and the hey_jarvis model")
+    reason="needs say, sox, the hey_jarvis model and Silero VAD")
 
 
 @pytest.fixture
@@ -58,13 +61,16 @@ def test_hands_over_from_before_the_wake_word(speech, tmp_path):
         events = events_until(proc, "wake")
         assert [e["event"] for e in events[:2]] == ["ready", "flowing"]
         assert events[0]["models"] == ["hey_jarvis_v0.1"]
+        assert events[0]["vad"]["model"] == "silero-v4"
         wake = events[-1]
+        before = [e for e in events if e["event"] == "speech-end"]
         path = tmp_path / "rec.raw"
         proc.stdin.write(json.dumps({"command": "start", "path": str(path),
                                      "from": wake["position"] - 48000}) + "\n")
         events = events_until(proc, "end")
         started = next(e for e in events if e["event"] == "started")
         assert started["from"] == wake["position"] - 48000
+        after = [e for e in events if e["event"] == "speech-end"]
         proc.stdin.close()
         assert proc.wait(timeout=10) == 0
     finally:
@@ -77,6 +83,27 @@ def test_hands_over_from_before_the_wake_word(speech, tmp_path):
     assert len(recorded) >= len(audio) - started["from"] - 2560
     # The wake word was heard about where it ends in the sentence: after "before."
     assert 2.5 < wake["position"] / 32000 < 4.5
+    # Speech: the sentence, ended before the wake word; then the command, the wake word in it
+    assert len(before) == 1 and len(after) == 1
+    sentence, command = before[0], after[0]
+    assert sentence["from"] < 0.3 * 32000 and 1.0 < sentence["to"] / 32000 < 2.0
+    assert sentence["to"] < command["from"] == wake["speech"] < wake["position"] < command["to"]
+    assert command["to"] < len(audio) - 32000  # The 1.5 s of silence at the end isn't speech
+    assert wake["vad"] > 0.5 and command["mean"] > 0.5
+    # The recording says it started within the sentence's silence, with the command going on
+    assert started["speech"] == [[command["from"], None]]
+
+
+def test_no_vad(speech):
+    proc = listen("--input", str(speech), "--no-vad")
+    try:
+        events = events_until(proc, "end")
+    finally:
+        proc.kill()
+    assert events[0]["vad"] is None
+    assert "wake" in [e["event"] for e in events]
+    assert not [e for e in events if e["event"].startswith("speech")]
+    assert all("speech" not in e for e in events)
 
 
 def test_unknown_device():

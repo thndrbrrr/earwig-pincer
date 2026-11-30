@@ -6,10 +6,15 @@ A recording started at position FROM holds the audio from FROM on, so a
 position P is at byte P - FROM of its file.
 """
 
+from __future__ import annotations
+
 import json
 import struct
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 from collections.abc import Callable
+
+if TYPE_CHECKING:
+    from .speech import Speech
 
 RATE = 16000
 SAMPLE_BYTES = 2
@@ -41,14 +46,19 @@ class Detector(Protocol):
 class Listener:
     """Takes audio blocks and commands, and emits events.
 
-    EMIT is called with each event, a dict with an "event" key.
+    EMIT is called with each event, a dict with an "event" key.  SPEECH,
+    if given, follows speech with a VAD, emitting with the same EMIT; with
+    WAKE_VAD, a wake word is reported only if its VAD score is that or more.
     """
 
     def __init__(self, detector: Detector, emit: Callable[[dict], None], *,
                  buffer_seconds: float = 3.0, threshold: float = 0.5,
-                 refractory_seconds: float = 1.0, debug_floor: float | None = None):
+                 refractory_seconds: float = 1.0, debug_floor: float | None = None,
+                 speech: Speech | None = None, wake_vad: float | None = None):
         self.detector = detector
         self.emit = emit
+        self.speech = speech
+        self.wake_vad = wake_vad if speech else None
         self.threshold = threshold
         self.refractory = seconds_to_bytes(refractory_seconds)
         self.ring = bytearray()
@@ -80,6 +90,9 @@ class Listener:
         if self.file:
             self.file.write(block)
             self.file.flush()
+        # Speech first, so a wake word in this block has its VAD score
+        if self.speech:
+            self.speech.audio(block, self.position)
         self._listen(block)
 
     def _listen(self, block: bytes) -> None:
@@ -91,8 +104,14 @@ class Listener:
         for name, score in scores.items():
             peak = self.peaks.get(name)
             if score >= self.threshold and not (peak and peak["wake"]):
-                self.emit({"event": "wake", "model": name, "score": round(float(score), 3),
-                           "position": self.position})
+                event = {"event": "wake", "model": name, "score": round(float(score), 3),
+                         "position": self.position}
+                if self.speech:
+                    vad = self.speech.recent_peak()
+                    if self.wake_vad is not None and vad < self.wake_vad:
+                        continue  # Not over speech: music, noise
+                    event.update(speech=self.speech.wake_span(self.position), vad=vad)
+                self.emit(event)
                 # Scores stay high for a while after a detection
                 self.quiet_until = self.position + self.refractory
                 if peak:
@@ -112,16 +131,25 @@ class Listener:
                     peak = self.peaks[name] = {"score": score, "position": self.position,
                                                "from": self.position - BLOCK_BYTES,
                                                "wake": False}
+                    self._peak_vad(peak)
                 elif score > peak["score"]:
                     peak.update(score=score, position=self.position)
+                    self._peak_vad(peak)
             elif peak:
                 self._end_peak(name)
 
+    def _peak_vad(self, peak: dict) -> None:
+        if self.speech:
+            peak["vad"] = self.speech.recent_peak()
+
     def _end_peak(self, name: str) -> None:
         peak = self.peaks.pop(name)
-        self.emit({"event": "peak", "model": name, "score": round(peak["score"], 3),
-                   "position": peak["position"], "from": peak["from"], "to": self.position,
-                   "wake": peak["wake"]})
+        event = {"event": "peak", "model": name, "score": round(peak["score"], 3),
+                 "position": peak["position"], "from": peak["from"], "to": self.position,
+                 "wake": peak["wake"]}
+        if "vad" in peak:
+            event["vad"] = peak["vad"]
+        self.emit(event)
         if peak["wake"]:
             self.detector.reset()
 
@@ -154,8 +182,11 @@ class Listener:
             self.file.write(wav_header(0xFFFFFFFF))
         self.file.write(self.ring[from_position - self.buffer_start:])
         self.file.flush()
-        self.emit({"event": "started", "path": path, "from": from_position,
-                   "position": self.position})
+        event = {"event": "started", "path": path, "from": from_position,
+                 "position": self.position}
+        if self.speech:
+            event["speech"] = self.speech.spans_since(from_position)
+        self.emit(event)
 
     def stop(self) -> None:
         """Stop recording, if recording."""
@@ -208,7 +239,10 @@ class Listener:
         return True
 
     def close(self) -> None:
-        """Report the peaks still rising, and stop recording, as the listener exits."""
+        """Report the peaks still rising and the speech going on, and stop recording,
+        as the listener exits."""
         for name in list(self.peaks):
             self._end_peak(name)
+        if self.speech:
+            self.speech.close(self.position)
         self.stop()

@@ -16,7 +16,7 @@ import threading
 
 from . import __version__
 from .detector import SetupError
-from .listener import Listener
+from .listener import Listener, seconds_to_bytes
 
 
 def _protocol_stream():
@@ -48,6 +48,20 @@ def parse_args(argv):
     parser.add_argument("--debug", nargs="?", type=float, const=math.inf, metavar="SCORE",
                         help="also report the peak score of each wake word, and with SCORE, "
                              "of each rise to SCORE or above that wasn't one, as peak events")
+    parser.add_argument("--no-vad", dest="vad", action="store_false",
+                        help="don't follow speech with Silero VAD: no speech events")
+    parser.add_argument("--vad-threshold", type=float, default=0.5, metavar="SCORE",
+                        help="VAD score from 0 to 1 at which speech starts (default: 0.5)")
+    parser.add_argument("--vad-end-threshold", type=float, metavar="SCORE",
+                        help="VAD score below which speech can end "
+                             "(default: 0.15 below --vad-threshold)")
+    parser.add_argument("--vad-onset", type=float, default=0.12, metavar="SECONDS",
+                        help="how long speech lasts before it counts (default: 0.12)")
+    parser.add_argument("--vad-hangover", type=float, default=0.3, metavar="SECONDS",
+                        help="how long without speech before it ends (default: 0.3)")
+    parser.add_argument("--wake-vad", type=float, metavar="SCORE",
+                        help="report a wake word only if the VAD scored SCORE or more "
+                             "in the second before it (default: report all)")
     parser.add_argument("--buffer", type=float, default=3.0, metavar="SECONDS",
                         help="seconds of audio kept, how far back a recording can start (default: 3.0)")
     parser.add_argument("--device", default="default",
@@ -60,7 +74,16 @@ def parse_args(argv):
     parser.add_argument("--download-models", nargs="*", metavar="NAME",
                         help="download pre-trained models (and the feature models all need) and exit")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if not 0 < args.vad_threshold <= 1:
+        parser.error("--vad-threshold must be above 0, and at most 1")
+    if args.vad_end_threshold is not None and not 0 < args.vad_end_threshold <= args.vad_threshold:
+        parser.error("--vad-end-threshold must be above 0, and at most --vad-threshold")
+    if args.vad_onset < 0 or args.vad_hangover < 0:
+        parser.error("--vad-onset and --vad-hangover can't be negative")
+    if args.wake_vad is not None and not args.vad:
+        parser.error("--wake-vad needs the VAD, which --no-vad turns off")
+    return args
 
 
 def main(argv=None) -> int:
@@ -90,6 +113,15 @@ def main(argv=None) -> int:
         from .detector import OpenWakeWord
 
         detector = OpenWakeWord(args.models or ["hey_jarvis"])
+        speech = None
+        if args.vad:
+            from .speech import Speech
+            from .vad import SileroVAD
+
+            speech = Speech(SileroVAD(), emit, threshold=args.vad_threshold,
+                            end_threshold=args.vad_end_threshold, onset_seconds=args.vad_onset,
+                            hangover_seconds=args.vad_hangover,
+                            keep_bytes=seconds_to_bytes(args.buffer), debug=args.debug is not None)
         if args.input:
             from .sources import WavFile
 
@@ -100,12 +132,13 @@ def main(argv=None) -> int:
             source = Microphone(args.device, events)
         listener = Listener(detector, emit, buffer_seconds=args.buffer,
                             threshold=args.threshold, refractory_seconds=args.refractory,
-                            debug_floor=args.debug)
+                            debug_floor=args.debug, speech=speech, wake_vad=args.wake_vad)
         for signum in (signal.SIGINT, signal.SIGTERM):
             signal.signal(signum, lambda *_: events.put(("quit", None)))
         threading.Thread(target=_read_commands, args=(events,), daemon=True).start()
         emit({"event": "ready", "device": source.name, "models": detector.names,
-              "rate": 16000, "buffer": listener.ring_max})
+              "rate": 16000, "buffer": listener.ring_max,
+              "vad": speech.settings() if speech else None})
         source.start()
         while True:
             try:
@@ -118,7 +151,7 @@ def main(argv=None) -> int:
                 if not listener.command(value):
                     break
             elif kind == "end":
-                listener.close()  # Its last peaks before the end
+                listener.close()  # Its last peaks and speech before the end
                 emit({"event": "end", "position": listener.position})
                 break
             elif kind == "quit":

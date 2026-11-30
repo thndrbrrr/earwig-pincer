@@ -211,3 +211,161 @@ def test_debug_near_misses():
     assert [(p["score"], p["position"], p["wake"]) for p in peaks(events)] == [
         (0.45, 3 * BLOCK_BYTES, False), (0.25, 5 * BLOCK_BYTES, False)]
     assert detector.resets == 0
+
+
+# Speech, with a stand-in VAD
+
+FRAME = BLOCK_BYTES // 2  # Two frames to a block, as Silero's
+
+
+class FakeVAD:
+    """Gives the scores queued for the coming frames, then 0."""
+
+    name = "fake"
+    frame_samples = 640
+
+    def __init__(self):
+        self.scores = []
+
+    def score(self, frame):
+        assert len(frame) == FRAME
+        return self.scores.pop(0) if self.scores else 0.0
+
+
+def make_speech(scores=(), wake_vad=None, debug=False, **kwargs):
+    from earwig_pincer.speech import Speech
+
+    events = []
+    detector, vad = FakeDetector(), FakeVAD()
+    vad.scores = list(scores)
+    speech = Speech(vad, events.append, keep_bytes=seconds_to_bytes(3.0), debug=debug, **kwargs)
+    listener = Listener(detector, events.append, speech=speech, wake_vad=wake_vad,
+                        debug_floor=math.inf if debug else None)
+    return listener, detector, vad, events
+
+
+def feed(listener, frames):
+    for n in range((frames + 1) // 2):
+        listener.audio(block(n))
+
+
+def speech_events(events):
+    return [event for event in events if event["event"] in ("speech-start", "speech-end")]
+
+
+def test_speech_start_and_end():
+    # 0.12 s onset is 3 frames; 0.3 s hangover, 8 frames (7.5 rounded up)
+    scores = [0.1, 0.6, 0.4, 0.9, 0.2, 0.36, 0.8] + [0.0] * 9
+    listener, _, _, events = make_speech(scores)
+    feed(listener, len(scores))
+    assert speech_events(events) == [
+        # Started at frame 1, once frames 1-3 had lasted the onset; heard in block 1
+        {"event": "speech-start", "from": FRAME, "position": 2 * BLOCK_BYTES, "score": 0.633},
+        # The pause at frame 4 is within the speech: under the end threshold, not for long
+        {"event": "speech-end", "from": FRAME, "to": 7 * FRAME, "position": 8 * BLOCK_BYTES,
+         "peak": 0.9, "mean": 0.543}]
+
+
+def test_short_sounds_are_not_speech():
+    scores = [0.9, 0.9, 0.1, 0.0, 0.99, 0.2, 0.0, 0.0]
+    listener, _, _, events = make_speech(scores)
+    feed(listener, len(scores))
+    listener.close()
+    assert speech_events(events) == []
+
+
+def test_end_threshold_and_options():
+    # Between the thresholds keeps speech going, but doesn't start it
+    scores = [0.45, 0.45, 0.45, 0.45, 0.7, 0.45, 0.45, 0.2, 0.2]
+    listener, _, _, events = make_speech(scores, threshold=0.6, end_threshold=0.4,
+                                         onset_seconds=0.08, hangover_seconds=0.08)
+    feed(listener, len(scores))
+    assert [(e["event"], e["from"], e.get("to")) for e in speech_events(events)] == [
+        ("speech-start", 4 * FRAME, None), ("speech-end", 4 * FRAME, 7 * FRAME)]
+    assert listener.speech.settings() == {"model": "fake", "threshold": 0.6, "end_threshold": 0.4,
+                                          "onset": 2560, "hangover": 2560, "frame": FRAME}
+
+
+def test_default_end_threshold():
+    from earwig_pincer.speech import end_threshold_for
+
+    assert end_threshold_for(0.5) == 0.35
+    assert end_threshold_for(0.1) == 0.01
+
+
+def test_speech_going_on_ends_at_close():
+    listener, _, _, events = make_speech([0.9] * 6)
+    feed(listener, 6)
+    listener.close()
+    listener.close()
+    assert [(e["event"], e["from"], e.get("to")) for e in speech_events(events)] == [
+        ("speech-start", 0, None), ("speech-end", 0, 6 * FRAME)]
+
+
+def test_wake_word_with_speech():
+    listener, detector, _, events = make_speech([0.0, 0.0] + [0.9] * 8)
+    detector.scores = [0.0, 0.0, 0.0, 0.0, 0.8]
+    feed(listener, 10)
+    wake = next(event for event in events if event["event"] == "wake")
+    assert wake == {"event": "wake", "model": "zelda", "score": 0.8, "position": 5 * BLOCK_BYTES,
+                    "speech": 2 * FRAME, "vad": 0.9}
+
+
+def test_wake_word_just_after_speech_and_in_none():
+    # Speech in frames 0-3, ending 0.32 s later; a wake word 0.4 s after it is still in it
+    listener, detector, _, events = make_speech([0.9] * 4)
+    detector.scores = [0.0] * 6 + [0.8]
+    feed(listener, 14)
+    wake = next(event for event in events if event["event"] == "wake")
+    assert "speech-end" in kinds(events)
+    assert wake["speech"] == 0
+    # Long after: in no speech
+    listener, detector, _, events = make_speech([0.9] * 4)
+    detector.scores = [0.0] * 20 + [0.8]
+    feed(listener, 42)
+    wake = next(event for event in events if event["event"] == "wake")
+    assert wake["speech"] is None and wake["vad"] == 0.0
+
+
+def test_wake_vad_filters_wake_words():
+    listener, detector, _, events = make_speech([0.2] * 10, wake_vad=0.5)
+    detector.scores = [0.9, 0.9, 0.9]
+    feed(listener, 6)
+    assert "wake" not in kinds(events)
+    assert detector.resets == 0
+    # Over speech, it's reported
+    listener, detector, _, events = make_speech([0.9] * 10, wake_vad=0.5)
+    detector.scores = [0.0, 0.9]
+    feed(listener, 4)
+    assert "wake" in kinds(events)
+
+
+def test_debug_vad_scores_and_peaks():
+    listener, detector, _, events = make_speech([0.25, 0.5, 0.75, 1.0], debug=True)
+    detector.scores = [0.6, 0.0]
+    feed(listener, 4)
+    assert [e for e in events if e["event"] == "vad"] == [
+        {"event": "vad", "position": BLOCK_BYTES, "scores": [0.25, 0.5]},
+        {"event": "vad", "position": 2 * BLOCK_BYTES, "scores": [0.75, 1.0]}]
+    peak = next(event for event in events if event["event"] == "peak")
+    assert peak["vad"] == 0.5
+
+
+def test_recording_says_where_the_speech_is(tmp_path):
+    # Speech in frames 2-9, then from 20 on
+    listener, _, _, events = make_speech([0.0] * 2 + [0.9] * 8 + [0.0] * 10 + [0.9] * 4)
+    feed(listener, 24)
+    path = str(tmp_path / "rec.raw")
+    listener.start(path, 0)
+    assert events[-1]["speech"] == [[2 * FRAME, 10 * FRAME], [20 * FRAME, None]]
+    listener.start(path, 12 * FRAME)
+    assert events[-1]["speech"] == [[20 * FRAME, None]]
+
+
+def test_no_speech_fields_without_vad(tmp_path):
+    listener, detector, events = make()
+    detector.scores = [0.9]
+    listener.audio(block(0))
+    listener.start(str(tmp_path / "rec.raw"))
+    assert "speech" not in events[1] and "vad" not in events[1]
+    assert "speech" not in events[2]
