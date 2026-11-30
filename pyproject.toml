@@ -23,5 +23,11 @@ dev = ["pytest>=8"]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.uv]
+# openwakeword requires tflite-runtime on Linux, which has no wheels past
+# Python 3.11. Pincer runs its models with onnxruntime only, and
+# openwakeword imports tflite only for inference_framework="tflite".
+override-dependencies = ["tflite-runtime; sys_platform == 'never'"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
