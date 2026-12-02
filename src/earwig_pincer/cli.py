@@ -39,7 +39,7 @@ def parse_args(argv):
         prog="earwig-pincer",
         description="Record the microphone, listen for a wake word, and hand the audio over to Earwig.")
     parser.add_argument("--model", action="append", dest="models", metavar="NAME_OR_PATH",
-                        help="wake-word model: a pre-trained one's name or an .onnx file; "
+                        help="wake-word model: a known one's name, as zelda, or an .onnx file; "
                              "repeatable (default: hey_jarvis)")
     parser.add_argument("--threshold", type=float, default=0.5,
                         help="score from 0 to 1 that counts as the wake word (default: 0.5)")
@@ -71,8 +71,15 @@ def parse_args(argv):
     parser.add_argument("--realtime", action="store_true",
                         help="with --input, read it at the pace it would be recorded")
     parser.add_argument("--list-devices", action="store_true", help="list the input devices and exit")
+    parser.add_argument("--models-dir", metavar="DIR",
+                        help="where model files are kept, and downloaded to "
+                             "(default: $XDG_DATA_HOME/earwig-pincer/models, "
+                             "$XDG_DATA_HOME being ~/.local/share if unset)")
+    parser.add_argument("--no-download", dest="download", action="store_false",
+                        help="don't download missing models; fail instead")
     parser.add_argument("--download-models", nargs="*", metavar="NAME",
-                        help="download pre-trained models (and the feature models all need) and exit")
+                        help="download the models NAMES (default: hey_jarvis), the feature models "
+                             "and Silero VAD, unless already there, and exit")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
     if not 0 < args.vad_threshold <= 1:
@@ -86,6 +93,31 @@ def parse_args(argv):
     return args
 
 
+def _say_downloading(model) -> None:
+    license = model.license or "license unstated"
+    print(f"earwig-pincer: downloading {model.file} ({license}) from {model.url}", file=sys.stderr)
+
+
+def _download(args) -> int:
+    """Download the models --download-models names, and those all need; print their files."""
+    from . import models
+
+    store = models.Models(args.models_dir, notify=_say_downloading)
+    wanted = [models.MELSPECTROGRAM, models.EMBEDDING] + ([models.SILERO_VAD] if args.vad else [])
+    try:
+        for name in args.download_models or ["hey_jarvis"]:
+            if name not in models.WAKE_WORDS:
+                raise SetupError(f"no model named {name!r} "
+                                 f"(they are: {', '.join(sorted(models.WAKE_WORDS))})")
+            wanted.append(models.WAKE_WORDS[name])
+        for model in wanted:
+            print(store.path(model))
+    except SetupError as err:
+        print(f"earwig-pincer: {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv=None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
 
@@ -96,29 +128,34 @@ def main(argv=None) -> int:
             print(name)
         return 0
     if args.download_models is not None:
-        from .detector import download
-
-        download(args.download_models or ["hey_jarvis"])
-        return 0
+        return _download(args)
 
     protocol = _protocol_stream()
 
     def emit(event: dict) -> None:
         protocol.write(json.dumps(event) + "\n")
 
+    def downloading(model) -> None:
+        emit({"event": "downloading", "model": model.file, "url": model.url,
+              "license": model.license})
+        _say_downloading(model)
+
     events: queue.Queue = queue.Queue()
     source = None
     listener = None
     try:
+        from . import models
         from .detector import OpenWakeWord
 
-        detector = OpenWakeWord(args.models or ["hey_jarvis"])
+        store = models.Models(args.models_dir, download=args.download, notify=downloading)
+        detector = OpenWakeWord([store.wake_word(spec) for spec in args.models or ["hey_jarvis"]],
+                                store.path(models.MELSPECTROGRAM), store.path(models.EMBEDDING))
         speech = None
         if args.vad:
             from .speech import Speech
             from .vad import SileroVAD
 
-            speech = Speech(SileroVAD(), emit, threshold=args.vad_threshold,
+            speech = Speech(SileroVAD(store.path(models.SILERO_VAD)), emit, threshold=args.vad_threshold,
                             end_threshold=args.vad_end_threshold, onset_seconds=args.vad_onset,
                             hangover_seconds=args.vad_hangover,
                             keep_bytes=seconds_to_bytes(args.buffer), debug=args.debug is not None)

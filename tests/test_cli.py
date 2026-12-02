@@ -11,15 +11,12 @@ import pytest
 
 def _have_model():
     try:
-        from earwig_pincer.detector import _model_path
-
-        from earwig_pincer.vad import _model_path as vad_path
-
-        _model_path("hey_jarvis")
-        vad_path()
-        return True
-    except Exception:
+        from earwig_pincer import models
+    except ImportError:
         return False
+    store = models.Models()
+    return all(store.find(model) for model in (models.WAKE_WORDS["hey_jarvis"], models.MELSPECTROGRAM,
+                                               models.EMBEDDING, models.SILERO_VAD))
 
 
 pytestmark = pytest.mark.skipif(
@@ -40,7 +37,7 @@ def speech(tmp_path):
 
 
 def listen(*args):
-    return subprocess.Popen([sys.executable, "-m", "earwig_pincer", *args],
+    return subprocess.Popen([sys.executable, "-m", "earwig_pincer", "--no-download", *args],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, bufsize=1)
 

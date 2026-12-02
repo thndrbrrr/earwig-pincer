@@ -4,12 +4,15 @@ import pytest
 
 
 def _vad():
-    from earwig_pincer.detector import SetupError
+    from earwig_pincer import models
     from earwig_pincer.vad import SileroVAD
 
+    path = models.Models().find(models.SILERO_VAD)
+    if not path:
+        pytest.skip("Silero VAD isn't downloaded")
     try:
-        return SileroVAD()
-    except (SetupError, ImportError) as err:
+        return SileroVAD(path)
+    except ImportError as err:
         pytest.skip(str(err))
 
 

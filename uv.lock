@@ -333,6 +333,7 @@ dependencies = [
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "onnxruntime", marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'" },
     { name = "openwakeword" },
+    { name = "requests" },
     { name = "sounddevice" },
 ]
 
@@ -346,6 +347,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=1.24" },
     { name = "onnxruntime", marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'", specifier = "<1.24" },
     { name = "openwakeword", specifier = ">=0.6,<0.7" },
+    { name = "requests", specifier = ">=2" },
     { name = "sounddevice", specifier = ">=0.4.6" },
 ]
 

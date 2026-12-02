@@ -33,8 +33,14 @@ With [uv](https://docs.astral.sh/uv/), in this directory:
 
 ```sh
 uv sync
+```
+
+The models it needs are downloaded the first time it runs, to `~/.local/share/earwig-pincer/models`
+(see [Models](#models)). To download them ahead of time, as for a machine that will be offline:
+
+```sh
 uv run earwig-pincer --download-models          # hey_jarvis, the feature models, Silero VAD
-uv run earwig-pincer --download-models alexa    # others: hey_mycroft, hey_rhasspy, …
+uv run earwig-pincer --download-models zelda    # others: alexa, hey_mycroft, hey_rhasspy, …
 ```
 
 On Intel Macs, onnxruntime is held below 1.24, the last version built for them.
@@ -55,13 +61,85 @@ Each line it prints is an event; type a command as a line to give it one, e.g.
 
 and play the recording with `play -t raw -r 16000 -b 16 -e signed -c 1 /tmp/test.raw`.
 
-A model of your own goes in with `--model path/to/zelda.onnx`.
+A model of your own goes in with `--model path/to/mine.onnx`.
+
+## Models
+
+Pincer runs [openWakeWord](https://github.com/dscripka/openWakeWord) ONNX models. A wake-word
+model needs openWakeWord's two feature models, which turn audio into what it scores; speech is
+followed with Silero VAD. Each model's file is looked for in the models directory, then where
+openWakeWord downloads its own (`openwakeword/resources/models` in the virtual environment).
+One that's missing is downloaded to the models directory, and a `downloading` event says which,
+from where, and its license. A download is kept only if its SHA-256 is the one Pincer has for
+it, so a model is the same file wherever it's downloaded. With `--no-download`, a missing model is an error instead, naming
+the URL to download it from.
+
+The models directory is `$XDG_DATA_HOME/earwig-pincer/models`, `$XDG_DATA_HOME` being
+`~/.local/share` if it isn't set, or the directory given with `--models-dir`.
+
+| Name | File | License |
+|------|------|---------|
+| `zelda` | [zelda_v4.onnx](https://github.com/thndrbrrr/oww-models/raw/main/models/zelda_v4.onnx) | CC BY-NC-SA 4.0 |
+| `hey_jarvis` | [hey_jarvis_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_jarvis_v0.1.onnx) | CC BY-NC-SA 4.0 |
+| `alexa` | [alexa_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/alexa_v0.1.onnx) | CC BY-NC-SA 4.0 |
+| `hey_mycroft` | [hey_mycroft_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_mycroft_v0.1.onnx) | CC BY-NC-SA 4.0 |
+| `hey_rhasspy` | [hey_rhasspy_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_rhasspy_v0.1.onnx) | CC BY-NC-SA 4.0 |
+| `timer` | [timer_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/timer_v0.1.onnx) | CC BY-NC-SA 4.0 |
+| `weather` | [weather_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/weather_v0.1.onnx) | CC BY-NC-SA 4.0 |
+| Feature model | [melspectrogram.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/melspectrogram.onnx) | not stated |
+| Feature model | [embedding_model.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/embedding_model.onnx) | not stated |
+| Silero VAD v4 | [silero_vad.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/silero_vad.onnx) | MIT |
+
+`zelda` is kept in [thndrbrrr/oww-models](https://github.com/thndrbrrr/oww-models); the others
+are openWakeWord's, from its v0.5.1 release.
+
+### Offline, or with models of your own
+
+Download the files above into the models directory, keeping their names, and run Pincer with
+`--no-download`. Or put them in a directory of your choosing and give it with `--models-dir`:
+
+```sh
+mkdir -p ~/.local/share/earwig-pincer/models
+cd ~/.local/share/earwig-pincer/models
+for f in melspectrogram embedding_model silero_vad hey_jarvis_v0.1; do
+  curl -fLO https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/$f.onnx
+done
+curl -fLO https://github.com/thndrbrrr/oww-models/raw/main/models/zelda_v4.onnx
+```
+
+and check them against their SHA-256s, saved as `SHA256SUMS`, with
+`shasum -a 256 -c --ignore-missing SHA256SUMS` (`sha256sum` on Linux):
+
+```
+f5ba99a437db9e6809fafaa3dade7c82239c49231d156e9dd6ec371e99157a18  zelda_v4.onnx
+6ff566a01d12670e8d9e3c59da32651db1575d17272a601b7f8a39283dfbae3e  alexa_v0.1.onnx
+94a13cfe60075b132f6a472e7e462e8123ee70861bc3fb58434a73712ee0d2cb  hey_jarvis_v0.1.onnx
+c2a311e8fa1338de89c31b3b46dc4dffd4af2f9a8d6ddead48893c2d301b1f18  hey_mycroft_v0.1.onnx
+5a9b3ed3be2910e35780e097905aa9f35a9c10038df47914cf2b3ec4d670f6ea  hey_rhasspy_v0.1.onnx
+371e44535470a29248b3b8f1bbbbaf2525c86417fd8f75c67fcf02ae0b9626df  timer_v0.1.onnx
+8441da8e746899e8d969528d5bad5651cdd563079c05962788f77753041f60e7  weather_v0.1.onnx
+ba2b0e0f8b7b875369a2c89cb13360ff53bac436f2895cced9f479fa65eb176f  melspectrogram.onnx
+70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f  embedding_model.onnx
+a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28  silero_vad.onnx
+```
+
+A wake-word model of your own needn't be in the models directory: give its path with `--model`.
+It still needs the feature models, and Silero VAD unless `--no-vad`.
+
+### Licenses
+
+The models aren't part of Pincer, and Pincer's GPL doesn't cover them. openWakeWord's wake-word
+models are licensed CC BY-NC-SA 4.0, for non-commercial use only, as some of the data they were
+trained on is; `zelda`, trained the same way, is too. openWakeWord doesn't state a license for
+its feature models; the embedding model is its port of Google's
+[speech_embedding](https://www.kaggle.com/models/google/speech-embedding), released under
+Apache-2.0. Silero VAD is MIT-licensed.
 
 ## Options
 
 | Option | Default | |
 |--------|---------|-|
-| `--model NAME_OR_PATH` | `hey_jarvis` | A pre-trained model's name or an `.onnx` file; repeatable |
+| `--model NAME_OR_PATH` | `hey_jarvis` | A model's name, as in [Models](#models), or an `.onnx` file; repeatable |
 | `--threshold SCORE` | 0.5 | Score from 0 to 1 that counts as the wake word |
 | `--refractory SECONDS` | 1.0 | After a wake word, none is reported for this long |
 | `--debug [SCORE]` | | Report the peak score of each wake word as a `peak` event, to choose `--threshold`; with SCORE, also of each rise to SCORE or above that didn't reach the threshold. With the VAD, also its scores, as `vad` events |
@@ -76,7 +154,9 @@ A model of your own goes in with `--model path/to/zelda.onnx`.
 | `--input WAV` | | Read a 16 kHz, 16-bit mono WAV file instead of the microphone, for testing |
 | `--realtime` | | With `--input`, read it at the pace it would be recorded |
 | `--list-devices` | | List the input devices and exit |
-| `--download-models [NAME…]` | | Download models and exit |
+| `--models-dir DIR` | see [Models](#models) | Where model files are kept, and downloaded to |
+| `--no-download` | | Don't download a missing model; fail instead |
+| `--download-models [NAME…]` | `hey_jarvis` | Download the named models, the feature models and Silero VAD (not with `--no-vad`) unless there already, print their files, and exit |
 
 ## Protocol
 
@@ -88,6 +168,7 @@ Events, on stdout, one JSON object a line:
 
 | Event | Fields | When |
 |-------|--------|------|
+| `downloading` | `model`, `url`, `license` | Before `ready`: the model file `model` is missing and is being downloaded from `url`. `license` is its license, or `null` if its source doesn't state one |
 | `ready` | `device`, `models`, `rate`, `buffer` (bytes kept), `vad` | The model is loaded and the input opened. `vad` is `null` with `--no-vad`, else the VAD's `model`, `threshold`, `end_threshold`, `onset` and `hangover` (bytes), and `frame` (bytes scored at a time) |
 | `flowing` | `position` | The first audio has come in (Earwig shows REC from here) |
 | `wake` | `model`, `score`, `position`, and with the VAD `speech`, `vad` | A wake word was heard, ending about at `position`. `speech` is where the speech it's in started, or `null`; `vad` is the VAD's highest score in the second before |
@@ -145,5 +226,5 @@ uv run pytest
 ```
 
 `tests/test_cli.py` runs the program on speech made by macOS's `say` and needs `say`, `sox`, the
-`hey_jarvis` model and Silero VAD; it's skipped without them. `tests/test_vad.py` needs Silero
-VAD.
+`hey_jarvis` model, the feature models and Silero VAD, already downloaded; it's skipped without
+them. `tests/test_vad.py` needs Silero VAD. The tests don't download anything.
