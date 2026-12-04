@@ -213,6 +213,29 @@ def test_debug_near_misses():
     assert detector.resets == 0
 
 
+def test_scores_of_every_block():
+    """Each block's score, to 4 significant figures; the detector never reset."""
+    listener, detector, events = make(threshold=0.025, refractory_seconds=0.1, scores=True)
+    detector.scores = [0.0012345, 0.03, 0.06, 0.01, 0.0, 0.04]
+    for n in range(6):
+        listener.audio(block(n))
+    assert [(e["position"], e["scores"]) for e in events if e["event"] == "scores"] == [
+        ((n + 1) * BLOCK_BYTES, {"zelda": score})
+        for n, score in enumerate([0.001234, 0.03, 0.06, 0.01, 0.0, 0.04])]
+    # Followed as with --debug: one wake word per rise, its peak reported
+    assert [e["position"] for e in events if e["event"] == "wake"] == [
+        2 * BLOCK_BYTES, 6 * BLOCK_BYTES]
+    assert [(p["score"], p["wake"]) for p in peaks(events)] == [(0.06, True)]
+    assert detector.resets == 0
+
+
+def test_no_scores_without_the_option():
+    listener, detector, events = make(debug_floor=0.1)
+    detector.scores = [0.3]
+    listener.audio(block(0))
+    assert "scores" not in kinds(events)
+
+
 # Speech, with a stand-in VAD
 
 FRAME = BLOCK_BYTES // 2  # Two frames to a block, as Silero's

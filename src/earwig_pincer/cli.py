@@ -49,6 +49,9 @@ def parse_args(argv):
     parser.add_argument("--debug", nargs="?", type=float, const=math.inf, metavar="SCORE",
                         help="also report the peak score of each wake word, and with SCORE, "
                              "of each rise to SCORE or above that wasn't one, as peak events")
+    parser.add_argument("--scores", action="store_true",
+                        help="report every 80 ms block's wake-word scores as scores events, "
+                             "never resetting the detector; implies --debug")
     parser.add_argument("--no-vad", dest="vad", action="store_false",
                         help="don't follow speech with Silero VAD: no speech events")
     parser.add_argument("--vad-threshold", type=float, default=0.5, metavar="SCORE",
@@ -83,6 +86,8 @@ def parse_args(argv):
                              "and Silero VAD, unless already there, and exit")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
+    if args.scores and args.debug is None:
+        args.debug = math.inf
     if not 0 < args.vad_threshold <= 1:
         parser.error("--vad-threshold must be above 0, and at most 1")
     if args.vad_end_threshold is not None and not 0 < args.vad_end_threshold <= args.vad_threshold:
@@ -171,7 +176,8 @@ def main(argv=None) -> int:
             source = Microphone(args.device, events)
         listener = Listener(detector, emit, buffer_seconds=args.buffer,
                             threshold=args.threshold, refractory_seconds=args.refractory,
-                            debug_floor=args.debug, speech=speech, wake_vad=args.wake_vad)
+                            debug_floor=args.debug, speech=speech, wake_vad=args.wake_vad,
+                            scores=args.scores)
         for signum in (signal.SIGINT, signal.SIGTERM):
             signal.signal(signum, lambda *_: events.put(("quit", None)))
         threading.Thread(target=_read_commands, args=(events,), daemon=True).start()

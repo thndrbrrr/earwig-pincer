@@ -103,6 +103,22 @@ def test_no_vad(speech):
     assert all("speech" not in e for e in events)
 
 
+def test_scores(speech):
+    """--scores reports every block's score, the VAD's too, and the wake word's peak."""
+    proc = listen("--input", str(speech), "--scores")
+    try:
+        events = events_until(proc, "end")
+    finally:
+        proc.kill()
+    scores = [e for e in events if e["event"] == "scores"]
+    assert len(scores) == events[-1]["position"] // 2560
+    assert [e["position"] for e in scores] == [2560 * (n + 1) for n in range(len(scores))]
+    wake = next(e for e in events if e["event"] == "wake")
+    at_wake = next(e for e in scores if e["position"] == wake["position"])
+    assert at_wake["scores"]["hey_jarvis_v0.1"] >= 0.5
+    assert "peak" in [e["event"] for e in events] and "vad" in [e["event"] for e in events]
+
+
 def test_unknown_device():
     proc = listen("--device", "No such microphone, surely")
     out, _ = proc.communicate(timeout=60)

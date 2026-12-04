@@ -30,6 +30,11 @@ def wav_header(length: int) -> bytes:
             + b"data" + struct.pack("<I", length))
 
 
+def significant(score: float) -> float:
+    """Return SCORE to 4 significant figures, which keeps low scores' shape."""
+    return float(f"{float(score):.4g}")
+
+
 def seconds_to_bytes(seconds: float) -> int:
     """Return SECONDS of audio in bytes, whole samples."""
     return int(seconds * RATE) * SAMPLE_BYTES
@@ -49,12 +54,17 @@ class Listener:
     EMIT is called with each event, a dict with an "event" key.  SPEECH,
     if given, follows speech with a VAD, emitting with the same EMIT; with
     WAKE_VAD, a wake word is reported only if its VAD score is that or more.
+
+    With SCORES, every block's scores are emitted, and the detector is never
+    reset, so they're the model's on the audio as it is; that follows peaks,
+    as DEBUG_FLOOR does, at the threshold unless DEBUG_FLOOR is given.
     """
 
     def __init__(self, detector: Detector, emit: Callable[[dict], None], *,
                  buffer_seconds: float = 3.0, threshold: float = 0.5,
                  refractory_seconds: float = 1.0, debug_floor: float | None = None,
-                 speech: Speech | None = None, wake_vad: float | None = None):
+                 speech: Speech | None = None, wake_vad: float | None = None,
+                 scores: bool = False):
         self.detector = detector
         self.emit = emit
         self.speech = speech
@@ -70,6 +80,9 @@ class Listener:
         self.path: str | None = None
         self.wav = False
         self.start_position = 0
+        self.scores = scores
+        if scores and debug_floor is None:
+            debug_floor = threshold  # A wake word is followed, not reset
         # Debugging: a model's score is followed while at DEBUG_FLOOR or
         # above, at most the threshold, and its peak reported as it falls
         self.debug_floor = None if debug_floor is None else min(debug_floor, threshold)
@@ -97,6 +110,9 @@ class Listener:
 
     def _listen(self, block: bytes) -> None:
         scores = self.detector.score(block)
+        if self.scores:
+            self.emit({"event": "scores", "position": self.position,
+                       "scores": {name: significant(score) for name, score in scores.items()}})
         if self.debug_floor is not None:
             self._follow_peaks(scores)
         if self.position < self.quiet_until:
@@ -118,7 +134,7 @@ class Listener:
                     # Reset once the score has fallen, so its peak is seen
                     peak["wake"] = True
                 else:
-                    self.detector.reset()
+                    self._reset()
                 return
 
     def _follow_peaks(self, scores: dict) -> None:
@@ -151,6 +167,11 @@ class Listener:
             event["vad"] = peak["vad"]
         self.emit(event)
         if peak["wake"]:
+            self._reset()
+
+    def _reset(self) -> None:
+        """Reset the detector after a wake word, unless its scores are reported."""
+        if not self.scores:
             self.detector.reset()
 
     # Recording

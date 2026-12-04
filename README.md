@@ -151,6 +151,7 @@ Apache-2.0. Silero VAD is MIT-licensed.
 | `--threshold SCORE` | 0.5 | Score from 0 to 1 that counts as the wake word |
 | `--refractory SECONDS` | 1.0 | After a wake word, none is reported for this long |
 | `--debug [SCORE]` | | Report the peak score of each wake word as a `peak` event, to choose `--threshold`; with SCORE, also of each rise to SCORE or above that didn't reach the threshold. With the VAD, also its scores, as `vad` events |
+| `--scores` | | Report every 80 ms block's wake-word scores as `scores` events, to see how a score rises and falls about the wake word. Implies `--debug`, and the detector is never reset, so the scores are the model's on the audio as it is |
 | `--no-vad` | | Don't follow speech: no speech events, and `vad` is `null` in `ready` |
 | `--vad-threshold SCORE` | 0.5 | VAD score from 0 to 1 at which speech starts |
 | `--vad-end-threshold SCORE` | 0.15 less | VAD score below which speech can end; at most `--vad-threshold` |
@@ -183,6 +184,7 @@ Events, on stdout, one JSON object a line:
 | `peak` | `model`, `score`, `position`, `from`, `to`, `wake`, and with the VAD `vad` | With `--debug`: a score has fallen below the threshold, or below SCORE, again. `score` is its highest, at `position`; it was up from `from` to `to`; `wake` says whether it was reported as a wake word; `vad` is as in `wake`, at `position` |
 | `speech-start` | `from`, `position`, `score` | Speech started at `from`; it has lasted the onset, up to `position` now. `score` is the VAD's mean over the onset |
 | `speech-end` | `from`, `to`, `position`, `peak`, `mean` | The speech from `from` ended at `to`, and the hangover has passed, up to `position` now. `peak` and `mean` are the VAD's scores from `from` to `to` |
+| `scores` | `position`, `scores` | With `--scores`: each model's score, to 4 significant figures, for the block of audio up to `position` |
 | `vad` | `position`, `scores` | With `--debug` and the VAD: the scores of the frames up to `position`, one per `frame` bytes |
 | `started` | `path`, `from`, `position`, and with the VAD `speech` | Recording to `path` from position `from`, written up to `position` already. `speech` is a list of `[from, to]`, the speech since the recording's `from`, `to` `null` for speech going on |
 | `stopped` | `path`, `from`, `bytes` | Recording stopped; `bytes` written in all |
@@ -199,7 +201,14 @@ Commands, on stdin, one JSON object a line:
 
 With `--debug`, a wake word's score is followed until it falls again, so its peak can be
 reported: the detector is reset then rather than at the wake word, and no second wake word is
-reported while the score stays above the threshold.
+reported while the score stays above the threshold. With `--scores` it isn't reset at all.
+
+To see where in its score curve a wake word ends, replay a recording with labels of where it
+ends, as the `position` of a block is its end in bytes, 32000 a second:
+
+```sh
+uv run earwig-pincer --model zelda --threshold 0.025 --scores --input takes.wav > takes.jsonl
+```
 
 Recording writes each 80 ms block as it comes in, before the VAD scores it and the wake word is
 listened for. Wake words are reported while recording too, so one said during dictation can cut
