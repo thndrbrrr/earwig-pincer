@@ -5,6 +5,9 @@ downloads its own.  One that's missing is downloaded to the models
 directory, unless downloading is turned off, and kept only if its SHA-256
 is the one here.  A new model, or version of one, is a new file name, URL
 and SHA-256 here; oww-models' checksums.sh gives the SHA-256 of its own.
+
+A wake word is named by its name, as zelda, for its newest version here,
+or by its file's name without .onnx, as zelda_v4, for that version.
 """
 
 import hashlib
@@ -25,6 +28,11 @@ class ModelFile:
     license: Optional[str]  # None: its source doesn't say
     sha256: str
 
+    @property
+    def versioned_name(self) -> str:
+        """The name of this version of the model: its file's, without .onnx."""
+        return self.file.removesuffix(".onnx")
+
 
 def _openwakeword(file: str, license: Optional[str], sha256: str) -> ModelFile:
     return ModelFile(file, OPENWAKEWORD + file, license, sha256)
@@ -34,28 +42,50 @@ def _oww_models(file: str, sha256: str) -> ModelFile:
     return ModelFile(file, OWW_MODELS + file, "CC BY-NC-SA 4.0", sha256)
 
 
+# Each wake word's versions, newest first
 WAKE_WORDS = {
-    "zelda": _oww_models(
-        "zelda_v4.onnx", "f5ba99a437db9e6809fafaa3dade7c82239c49231d156e9dd6ec371e99157a18"),
-    "alexa": _openwakeword(
+    "zelda": [
+        _oww_models(
+            "zelda_v5.onnx", "1732c3df310d74f2be56c8c4026fc5befe064844af03e805bbd7ffea92627763"),
+        _oww_models(
+            "zelda_v4.onnx", "f5ba99a437db9e6809fafaa3dade7c82239c49231d156e9dd6ec371e99157a18"),
+    ],
+    "alexa": [_openwakeword(
         "alexa_v0.1.onnx", "CC BY-NC-SA 4.0",
-        "6ff566a01d12670e8d9e3c59da32651db1575d17272a601b7f8a39283dfbae3e"),
-    "hey_jarvis": _openwakeword(
+        "6ff566a01d12670e8d9e3c59da32651db1575d17272a601b7f8a39283dfbae3e")],
+    "hey_jarvis": [_openwakeword(
         "hey_jarvis_v0.1.onnx", "CC BY-NC-SA 4.0",
-        "94a13cfe60075b132f6a472e7e462e8123ee70861bc3fb58434a73712ee0d2cb"),
-    "hey_mycroft": _openwakeword(
+        "94a13cfe60075b132f6a472e7e462e8123ee70861bc3fb58434a73712ee0d2cb")],
+    "hey_mycroft": [_openwakeword(
         "hey_mycroft_v0.1.onnx", "CC BY-NC-SA 4.0",
-        "c2a311e8fa1338de89c31b3b46dc4dffd4af2f9a8d6ddead48893c2d301b1f18"),
-    "hey_rhasspy": _openwakeword(
+        "c2a311e8fa1338de89c31b3b46dc4dffd4af2f9a8d6ddead48893c2d301b1f18")],
+    "hey_rhasspy": [_openwakeword(
         "hey_rhasspy_v0.1.onnx", "CC BY-NC-SA 4.0",
-        "5a9b3ed3be2910e35780e097905aa9f35a9c10038df47914cf2b3ec4d670f6ea"),
-    "timer": _openwakeword(
+        "5a9b3ed3be2910e35780e097905aa9f35a9c10038df47914cf2b3ec4d670f6ea")],
+    "timer": [_openwakeword(
         "timer_v0.1.onnx", "CC BY-NC-SA 4.0",
-        "371e44535470a29248b3b8f1bbbbaf2525c86417fd8f75c67fcf02ae0b9626df"),
-    "weather": _openwakeword(
+        "371e44535470a29248b3b8f1bbbbaf2525c86417fd8f75c67fcf02ae0b9626df")],
+    "weather": [_openwakeword(
         "weather_v0.1.onnx", "CC BY-NC-SA 4.0",
-        "8441da8e746899e8d969528d5bad5651cdd563079c05962788f77753041f60e7"),
+        "8441da8e746899e8d969528d5bad5651cdd563079c05962788f77753041f60e7")],
 }
+
+VERSIONS = {model.versioned_name: model
+            for versions in WAKE_WORDS.values() for model in versions}
+
+
+def wake_word_named(name: str) -> Optional[ModelFile]:
+    """Return the wake-word model NAME: a wake word's newest version, or a version."""
+    if name in WAKE_WORDS:
+        return WAKE_WORDS[name][0]
+    return VERSIONS.get(name)
+
+
+def wake_word_names() -> str:
+    """The names a wake-word model can be given by, for a message."""
+    return ", ".join(f"{name} ({', '.join(m.versioned_name for m in versions)})"
+                     for name, versions in sorted(WAKE_WORDS.items()))
+
 
 MELSPECTROGRAM = _openwakeword(
     "melspectrogram.onnx", None, "ba2b0e0f8b7b875369a2c89cb13360ff53bac436f2895cced9f479fa65eb176f")
@@ -64,7 +94,7 @@ EMBEDDING = _openwakeword(
 SILERO_VAD = _openwakeword(
     "silero_vad.onnx", "MIT", "a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28")
 
-ALL = [*WAKE_WORDS.values(), MELSPECTROGRAM, EMBEDDING, SILERO_VAD]
+ALL = [*VERSIONS.values(), MELSPECTROGRAM, EMBEDDING, SILERO_VAD]
 
 
 def default_dir() -> str:
@@ -138,10 +168,16 @@ class Models:
         return path
 
     def wake_word(self, spec: str) -> str:
-        """Return the file of the wake-word model SPEC: a path, or a model's name."""
+        """Return the file of the wake-word model SPEC: a path, or a model's name.
+
+        SPEC is a path if there's a file there, or it has a / or ends in .onnx.
+        """
         if os.path.exists(spec):
             return spec
-        if spec not in WAKE_WORDS:
+        if os.sep in spec or "/" in spec or spec.endswith(".onnx"):
+            raise SetupError(f"no model file {spec!r}")
+        model = wake_word_named(spec)
+        if model is None:
             raise SetupError(f"no model file {spec!r}, nor a model of that name "
-                             f"(they are: {', '.join(sorted(WAKE_WORDS))})")
-        return self.path(WAKE_WORDS[spec])
+                             f"(they are: {wake_word_names()})")
+        return self.path(model)

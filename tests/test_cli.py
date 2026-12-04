@@ -15,7 +15,7 @@ def _have_model():
     except ImportError:
         return False
     store = models.Models()
-    return all(store.find(model) for model in (models.WAKE_WORDS["hey_jarvis"], models.MELSPECTROGRAM,
+    return all(store.find(model) for model in (models.wake_word_named("hey_jarvis"), models.MELSPECTROGRAM,
                                                models.EMBEDDING, models.SILERO_VAD))
 
 

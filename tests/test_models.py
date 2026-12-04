@@ -89,10 +89,28 @@ def test_wake_word_takes_a_path_or_a_name(tmp_path, get):
     own = tmp_path / "mine.onnx"
     own.write_bytes(b"")
     assert store.wake_word(str(own)) == str(own)
-    with pytest.raises(SetupError, match="zelda_v4.onnx"):
+    with pytest.raises(SetupError, match="zelda_v5.onnx"):
         store.wake_word("zelda")
+    with pytest.raises(SetupError, match="zelda_v4.onnx"):
+        store.wake_word("zelda_v4")
     with pytest.raises(SetupError, match="nor a model of that name"):
         store.wake_word("nonesuch")
+    with pytest.raises(SetupError, match="^no model file 'gone.onnx'$"):
+        store.wake_word("gone.onnx")
+
+
+def test_a_name_is_its_newest_version():
+    assert models.wake_word_named("zelda").file == "zelda_v5.onnx"
+    assert models.wake_word_named("zelda_v4").file == "zelda_v4.onnx"
+    assert models.wake_word_named("hey_jarvis_v0.1") is models.wake_word_named("hey_jarvis")
+    assert models.wake_word_named("zelda_v3") is None
+
+
+def test_versions_are_listed_newest_first():
+    for name, versions in models.WAKE_WORDS.items():
+        numbers = [tuple(int(n) for n in m.versioned_name.removeprefix(name + "_v").split("."))
+                   for m in versions]
+        assert numbers == sorted(numbers, reverse=True), name
 
 
 def test_every_model_has_a_url_ending_in_its_file_and_a_sha256():
@@ -114,4 +132,4 @@ def test_a_missing_model_is_an_error_event(tmp_path):
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
     assert proc.returncode == 1
     event = json.loads(proc.stdout)
-    assert event["event"] == "error" and models.WAKE_WORDS["zelda"].url in event["message"]
+    assert event["event"] == "error" and models.wake_word_named("zelda").url in event["message"]

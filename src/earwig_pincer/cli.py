@@ -39,7 +39,8 @@ def parse_args(argv):
         prog="earwig-pincer",
         description="Record the microphone, listen for a wake word, and hand the audio over to Earwig.")
     parser.add_argument("--model", action="append", dest="models", metavar="NAME_OR_PATH",
-                        help="wake-word model: a known one's name, as zelda, or an .onnx file; "
+                        help="wake-word model: a known one's name, as zelda for its newest version, "
+                             "a version's, as zelda_v4, or an .onnx file; "
                              "repeatable (default: hey_jarvis)")
     parser.add_argument("--threshold", type=float, default=0.5,
                         help="score from 0 to 1 that counts as the wake word (default: 0.5)")
@@ -106,10 +107,11 @@ def _download(args) -> int:
     wanted = [models.MELSPECTROGRAM, models.EMBEDDING] + ([models.SILERO_VAD] if args.vad else [])
     try:
         for name in args.download_models or ["hey_jarvis"]:
-            if name not in models.WAKE_WORDS:
+            model = models.wake_word_named(name)
+            if model is None:
                 raise SetupError(f"no model named {name!r} "
-                                 f"(they are: {', '.join(sorted(models.WAKE_WORDS))})")
-            wanted.append(models.WAKE_WORDS[name])
+                                 f"(they are: {models.wake_word_names()})")
+            wanted.append(model)
         for model in wanted:
             print(store.path(model))
     except SetupError as err:

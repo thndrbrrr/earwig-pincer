@@ -61,7 +61,8 @@ Each line it prints is an event; type a command as a line to give it one, e.g.
 
 and play the recording with `play -t raw -r 16000 -b 16 -e signed -c 1 /tmp/test.raw`.
 
-A model of your own goes in with `--model path/to/mine.onnx`.
+`--model zelda` runs the newest version of `zelda` that Pincer knows; `--model zelda_v4` runs
+that version. A model of your own goes in with `--model path/to/mine.onnx`.
 
 ## Models
 
@@ -79,16 +80,22 @@ The models directory is `$XDG_DATA_HOME/earwig-pincer/models`, `$XDG_DATA_HOME` 
 
 | Name | File | License |
 |------|------|---------|
-| `zelda` | [zelda_v4.onnx](https://github.com/thndrbrrr/oww-models/raw/main/models/zelda_v4.onnx) | CC BY-NC-SA 4.0 |
-| `hey_jarvis` | [hey_jarvis_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_jarvis_v0.1.onnx) | CC BY-NC-SA 4.0 |
-| `alexa` | [alexa_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/alexa_v0.1.onnx) | CC BY-NC-SA 4.0 |
-| `hey_mycroft` | [hey_mycroft_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_mycroft_v0.1.onnx) | CC BY-NC-SA 4.0 |
-| `hey_rhasspy` | [hey_rhasspy_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_rhasspy_v0.1.onnx) | CC BY-NC-SA 4.0 |
-| `timer` | [timer_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/timer_v0.1.onnx) | CC BY-NC-SA 4.0 |
-| `weather` | [weather_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/weather_v0.1.onnx) | CC BY-NC-SA 4.0 |
+| `zelda`, `zelda_v5` | [zelda_v5.onnx](https://github.com/thndrbrrr/oww-models/raw/main/models/zelda_v5.onnx) | CC BY-NC-SA 4.0 |
+| `zelda_v4` | [zelda_v4.onnx](https://github.com/thndrbrrr/oww-models/raw/main/models/zelda_v4.onnx) | CC BY-NC-SA 4.0 |
+| `hey_jarvis`, `hey_jarvis_v0.1` | [hey_jarvis_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_jarvis_v0.1.onnx) | CC BY-NC-SA 4.0 |
+| `alexa`, `alexa_v0.1` | [alexa_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/alexa_v0.1.onnx) | CC BY-NC-SA 4.0 |
+| `hey_mycroft`, `hey_mycroft_v0.1` | [hey_mycroft_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_mycroft_v0.1.onnx) | CC BY-NC-SA 4.0 |
+| `hey_rhasspy`, `hey_rhasspy_v0.1` | [hey_rhasspy_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_rhasspy_v0.1.onnx) | CC BY-NC-SA 4.0 |
+| `timer`, `timer_v0.1` | [timer_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/timer_v0.1.onnx) | CC BY-NC-SA 4.0 |
+| `weather`, `weather_v0.1` | [weather_v0.1.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/weather_v0.1.onnx) | CC BY-NC-SA 4.0 |
 | Feature model | [melspectrogram.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/melspectrogram.onnx) | not stated |
 | Feature model | [embedding_model.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/embedding_model.onnx) | not stated |
 | Silero VAD v4 | [silero_vad.onnx](https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/silero_vad.onnx) | MIT |
+
+A wake word's name is its newest version's; a version's name is its file's, without `.onnx`.
+A version is always the same file, but a name can come to mean a newer version with a newer
+Pincer, which may score differently: name a version to keep to it, as when you've chosen
+`--threshold` for it. The model's name in events is its version's, as `zelda_v5`.
 
 `zelda` is kept in [thndrbrrr/oww-models](https://github.com/thndrbrrr/oww-models); the others
 are openWakeWord's, from its v0.5.1 release.
@@ -104,13 +111,14 @@ cd ~/.local/share/earwig-pincer/models
 for f in melspectrogram embedding_model silero_vad hey_jarvis_v0.1; do
   curl -fLO https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/$f.onnx
 done
-curl -fLO https://github.com/thndrbrrr/oww-models/raw/main/models/zelda_v4.onnx
+curl -fLO https://github.com/thndrbrrr/oww-models/raw/main/models/zelda_v5.onnx
 ```
 
 and check them against their SHA-256s, saved as `SHA256SUMS`, with
 `shasum -a 256 -c --ignore-missing SHA256SUMS` (`sha256sum` on Linux):
 
 ```
+1732c3df310d74f2be56c8c4026fc5befe064844af03e805bbd7ffea92627763  zelda_v5.onnx
 f5ba99a437db9e6809fafaa3dade7c82239c49231d156e9dd6ec371e99157a18  zelda_v4.onnx
 6ff566a01d12670e8d9e3c59da32651db1575d17272a601b7f8a39283dfbae3e  alexa_v0.1.onnx
 94a13cfe60075b132f6a472e7e462e8123ee70861bc3fb58434a73712ee0d2cb  hey_jarvis_v0.1.onnx
@@ -139,7 +147,7 @@ Apache-2.0. Silero VAD is MIT-licensed.
 
 | Option | Default | |
 |--------|---------|-|
-| `--model NAME_OR_PATH` | `hey_jarvis` | A model's name, as in [Models](#models), or an `.onnx` file; repeatable |
+| `--model NAME_OR_PATH` | `hey_jarvis` | A model's name or a version's, as in [Models](#models), or an `.onnx` file; repeatable |
 | `--threshold SCORE` | 0.5 | Score from 0 to 1 that counts as the wake word |
 | `--refractory SECONDS` | 1.0 | After a wake word, none is reported for this long |
 | `--debug [SCORE]` | | Report the peak score of each wake word as a `peak` event, to choose `--threshold`; with SCORE, also of each rise to SCORE or above that didn't reach the threshold. With the VAD, also its scores, as `vad` events |
