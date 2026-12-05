@@ -70,6 +70,8 @@ WAKE_WORDS = {
         "8441da8e746899e8d969528d5bad5651cdd563079c05962788f77753041f60e7")],
 }
 
+DEFAULT_WAKE_WORD = "zelda"
+
 VERSIONS = {model.versioned_name: model
             for versions in WAKE_WORDS.values() for model in versions}
 

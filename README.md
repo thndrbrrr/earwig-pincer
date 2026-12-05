@@ -39,8 +39,8 @@ The models it needs are downloaded the first time it runs, to `~/.local/share/ea
 (see [Models](#models)). To download them ahead of time, as for a machine that will be offline:
 
 ```sh
-uv run earwig-pincer --download-models          # hey_jarvis, the feature models, Silero VAD
-uv run earwig-pincer --download-models zelda    # others: alexa, hey_mycroft, hey_rhasspy, …
+uv run earwig-pincer --download-models               # zelda, the feature models, Silero VAD
+uv run earwig-pincer --download-models hey_jarvis    # others: alexa, hey_mycroft, hey_rhasspy, …
 ```
 
 On Intel Macs, onnxruntime is held below 1.24, the last version built for them.
@@ -49,7 +49,7 @@ On Intel Macs, onnxruntime is held below 1.24, the last version built for them.
 
 ```sh
 uv run earwig-pincer --list-devices
-uv run earwig-pincer                            # say "hey Jarvis"
+uv run earwig-pincer                            # say "Zelda"
 ```
 
 Each line it prints is an event; type a command as a line to give it one, e.g.
@@ -147,7 +147,7 @@ Apache-2.0. Silero VAD is MIT-licensed.
 
 | Option | Default | |
 |--------|---------|-|
-| `--model NAME_OR_PATH` | `hey_jarvis` | A model's name or a version's, as in [Models](#models), or an `.onnx` file; repeatable |
+| `--model NAME_OR_PATH` | `zelda` | A model's name or a version's, as in [Models](#models), or an `.onnx` file; repeatable |
 | `--threshold SCORE` | 0.5 | Score from 0 to 1 that counts as the wake word |
 | `--refractory SECONDS` | 1.0 | After a wake word, none is reported for this long |
 | `--debug [SCORE]` | | Report the peak score of each wake word as a `peak` event, to choose `--threshold`; with SCORE, also of each rise to SCORE or above that didn't reach the threshold. With the VAD, also its scores, as `vad` events |
@@ -165,7 +165,7 @@ Apache-2.0. Silero VAD is MIT-licensed.
 | `--list-devices` | | List the input devices and exit |
 | `--models-dir DIR` | see [Models](#models) | Where model files are kept, and downloaded to |
 | `--no-download` | | Don't download a missing model; fail instead |
-| `--download-models [NAME…]` | `hey_jarvis` | Download the named models, the feature models and Silero VAD (not with `--no-vad`) unless there already, print their files, and exit |
+| `--download-models [NAME…]` | `zelda` | Download the named models, the feature models and Silero VAD (not with `--no-vad`) unless there already, print their files, and exit |
 
 ## Protocol
 
@@ -243,5 +243,5 @@ uv run pytest
 ```
 
 `tests/test_cli.py` runs the program on speech made by macOS's `say` and needs `say`, `sox`, the
-`hey_jarvis` model, the feature models and Silero VAD, already downloaded; it's skipped without
+`zelda` model, the feature models and Silero VAD, already downloaded; it's skipped without
 them. `tests/test_vad.py` needs Silero VAD. The tests don't download anything.

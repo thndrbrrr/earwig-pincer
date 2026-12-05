@@ -14,7 +14,7 @@ import signal
 import sys
 import threading
 
-from . import __version__
+from . import __version__, models
 from .detector import SetupError
 from .listener import Listener, seconds_to_bytes
 
@@ -41,7 +41,7 @@ def parse_args(argv):
     parser.add_argument("--model", action="append", dest="models", metavar="NAME_OR_PATH",
                         help="wake-word model: a known one's name, as zelda for its newest version, "
                              "a version's, as zelda_v4, or an .onnx file; "
-                             "repeatable (default: hey_jarvis)")
+                             f"repeatable (default: {models.DEFAULT_WAKE_WORD})")
     parser.add_argument("--threshold", type=float, default=0.5,
                         help="score from 0 to 1 that counts as the wake word (default: 0.5)")
     parser.add_argument("--refractory", type=float, default=1.0, metavar="SECONDS",
@@ -82,7 +82,7 @@ def parse_args(argv):
     parser.add_argument("--no-download", dest="download", action="store_false",
                         help="don't download missing models; fail instead")
     parser.add_argument("--download-models", nargs="*", metavar="NAME",
-                        help="download the models NAMES (default: hey_jarvis), the feature models "
+                        help=f"download the models NAMES (default: {models.DEFAULT_WAKE_WORD}), the feature models "
                              "and Silero VAD, unless already there, and exit")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
@@ -106,12 +106,11 @@ def _say_downloading(model) -> None:
 
 def _download(args) -> int:
     """Download the models --download-models names, and those all need; print their files."""
-    from . import models
 
     store = models.Models(args.models_dir, notify=_say_downloading)
     wanted = [models.MELSPECTROGRAM, models.EMBEDDING] + ([models.SILERO_VAD] if args.vad else [])
     try:
-        for name in args.download_models or ["hey_jarvis"]:
+        for name in args.download_models or [models.DEFAULT_WAKE_WORD]:
             model = models.wake_word_named(name)
             if model is None:
                 raise SetupError(f"no model named {name!r} "
@@ -151,11 +150,10 @@ def main(argv=None) -> int:
     source = None
     listener = None
     try:
-        from . import models
         from .detector import OpenWakeWord
 
         store = models.Models(args.models_dir, download=args.download, notify=downloading)
-        detector = OpenWakeWord([store.wake_word(spec) for spec in args.models or ["hey_jarvis"]],
+        detector = OpenWakeWord([store.wake_word(spec) for spec in args.models or [models.DEFAULT_WAKE_WORD]],
                                 store.path(models.MELSPECTROGRAM), store.path(models.EMBEDDING))
         speech = None
         if args.vad:

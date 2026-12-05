@@ -1,4 +1,4 @@
-"""The program, on speech made by macOS's say, with the hey_jarvis model."""
+"""The program, on speech made by macOS's say, with the default model, zelda."""
 
 import json
 import shutil
@@ -15,22 +15,33 @@ def _have_model():
     except ImportError:
         return False
     store = models.Models()
-    return all(store.find(model) for model in (models.wake_word_named("hey_jarvis"), models.MELSPECTROGRAM,
-                                               models.EMBEDDING, models.SILERO_VAD))
+    return all(store.find(model) for model in (models.wake_word_named(models.DEFAULT_WAKE_WORD),
+                                               models.MELSPECTROGRAM, models.EMBEDDING,
+                                               models.SILERO_VAD))
 
+
+def _zelda():
+    try:
+        from earwig_pincer import models
+    except ImportError:
+        return None
+    return models.wake_word_named(models.DEFAULT_WAKE_WORD).versioned_name
+
+
+ZELDA = _zelda()  # The newest version's name, as events give it
 
 pytestmark = pytest.mark.skipif(
     not (shutil.which("say") and shutil.which("sox") and _have_model()),
-    reason="needs say, sox, the hey_jarvis model and Silero VAD")
+    reason="needs say, sox, the zelda model and Silero VAD")
 
 
 @pytest.fixture
 def speech(tmp_path):
-    """Return a WAV file: a sentence, then "hey Jarvis, delete that line"."""
+    """Return a WAV file: a sentence, then "Zelda, delete that line"."""
     aiff = tmp_path / "speech.aiff"
     wav = tmp_path / "speech.wav"
     subprocess.run(["say", "-v", "Samantha", "-o", str(aiff),
-                    "This is a sentence before. [[slnc 600]] Hey Jarvis, delete that line. [[slnc 1500]]"],
+                    "This is a sentence before. [[slnc 1200]] Zelda, delete that line. [[slnc 1500]]"],
                    check=True)
     subprocess.run(["sox", str(aiff), "-r", "16000", "-c", "1", "-b", "16", str(wav)], check=True)
     return wav
@@ -57,7 +68,7 @@ def test_hands_over_from_before_the_wake_word(speech, tmp_path):
     try:
         events = events_until(proc, "wake")
         assert [e["event"] for e in events[:2]] == ["ready", "flowing"]
-        assert events[0]["models"] == ["hey_jarvis_v0.1"]
+        assert events[0]["models"] == [ZELDA]
         assert events[0]["vad"]["model"] == "silero-v4"
         wake = events[-1]
         before = [e for e in events if e["event"] == "speech-end"]
@@ -115,7 +126,7 @@ def test_scores(speech):
     assert [e["position"] for e in scores] == [2560 * (n + 1) for n in range(len(scores))]
     wake = next(e for e in events if e["event"] == "wake")
     at_wake = next(e for e in scores if e["position"] == wake["position"])
-    assert at_wake["scores"]["hey_jarvis_v0.1"] >= 0.5
+    assert at_wake["scores"][ZELDA] >= 0.5
     assert "peak" in [e["event"] for e in events] and "vad" in [e["event"] for e in events]
 
 
